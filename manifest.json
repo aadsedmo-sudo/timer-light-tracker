@@ -1,0 +1,12 @@
+{
+  "name": "Timer & Light Tracker",
+  "version": "1.0.1",
+  "manifest_version": 1,
+  "action": {
+    "title": "Timer & Light Tracker",
+    "icon": "/icon.svg",
+    "popover": "/index.html",
+    "height": 580,
+    "width": 440
+  }
+}

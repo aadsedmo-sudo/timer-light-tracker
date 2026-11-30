@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Timer & Light Tracker</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; padding: 14px; background: #1e1f24; color: #f1f5f9; font-size: 13px; }
+    h3 { margin: 0 0 8px 0; font-size: 14px; color: #e2e8f0; }
+    .card { background: #272930; border: 1px solid #383b45; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+    .row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+    label { font-size: 12px; color: #94a3b8; }
+    input, button { background: #18191d; color: #f8fafc; border: 1px solid #475569; border-radius: 6px; padding: 5px 8px; font-size: 12px; }
+    input[type="color"] { padding: 1px 2px; height: 28px; width: 38px; cursor: pointer; }
+    input[type="number"] { width: 62px; }
+    input[type="text"] { flex: 1; min-width: 110px; }
+    button { background: #3b82f6; border: none; font-weight: 600; cursor: pointer; padding: 6px 10px; }
+    button:hover { background: #2563eb; }
+    button.secondary { background: #475569; }
+    button.danger { background: #ef4444; padding: 4px 8px; }
+    .preview-box { position: relative; padding-top: 34px; padding-bottom: 18px; margin: 8px 0; }
+    .labels-layer { position: absolute; top: 0; left: 0; right: 0; height: 32px; pointer-events: none; }
+    .stop-label { position: absolute; transform: translateX(-50%); font-size: 10px; text-align: center; white-space: nowrap; color: #cbd5e1; line-height: 1.15; }
+    .grad-bar { height: 26px; border-radius: 4px; border: 1px solid #475569; width: 100%; }
+    .track-bar { height: 12px; margin-top: 6px; border-radius: 4px; position: relative; width: 100%; }
+    .marker-diamond { position: absolute; top: -4px; width: 14px; height: 20px; transform: translateX(-50%); clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%); transition: left 0.2s ease; }
+    .stop-item { background: #1e1f24; padding: 8px; border-radius: 6px; margin-bottom: 6px; border: 1px solid #334155; }
+    .time-display { font-size: 22px; font-weight: 700; text-align: center; color: #38bdf8; margin-bottom: 4px; }
+    .phase-display { text-align: center; font-size: 12px; color: #cbd5e1; margin-bottom: 8px; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="time-display" id="clockText">12:00</div>
+    <div class="phase-display" id="phaseText">กำลังเชื่อมต่อ Owlbear Rodeo...</div>
+    <div class="preview-box">
+      <div class="labels-layer" id="labelsLayer"></div>
+      <div class="grad-bar" id="gradBar"></div>
+      <div class="track-bar" id="trackBar">
+        <div class="marker-diamond" id="markerDiamond"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="gmPanel" class="hidden">
+    <div class="card">
+      <h3>ตั้งค่าเวลา & มาร์ค (GM Only)</h3>
+      <div class="row">
+        <label>เพิ่ม/ลด:</label>
+        <input type="number" id="deltaHr" value="1" /> ชม.
+        <input type="number" id="deltaMin" value="0" /> นาที
+        <button id="btnAddTime">+ บวก</button>
+        <button id="btnSubTime" class="secondary">- ลบ</button>
+      </div>
+      <div class="row">
+        <label>ตั้งเวลาเฉพาะ:</label>
+        <input type="time" id="exactTime" value="12:00" />
+        <button id="btnSetTime">ตั้งเวลา</button>
+      </div>
+      <div class="row">
+        <label>สีแถบมาร์ค:</label>
+        <input type="color" id="trackColor" value="#b9d2ff" />
+        <label>สีตัวมาร์ค:</label>
+        <input type="color" id="markerColor" value="#000000" />
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content: space-between;">
+        <h3>ช่วงเวลา & Gradient</h3>
+        <button id="btnAddStop">+ เพิ่มจุดสี</button>
+      </div>
+      <div id="stopsList"></div>
+    </div>
+
+    <div class="card">
+      <h3>เชื่อมภาพบนฉาก & ฟิลเตอร์สี</h3>
+      <div class="row">
+        <button id="btnLinkSelected">ผูกกับภาพที่เลือกบนฉาก</button>
+        <button id="btnUnlink" class="secondary">ยกเลิกการผูก</button>
+      </div>
+      <div id="linkedStatus" style="font-size:12px; color:#94a3b8; margin-bottom:8px;">ยังไม่ได้เชื่อมกับภาพใดๆ</div>
+      <div class="row">
+        <label>ความเข้มฟิลเตอร์ (%):</label>
+        <input type="number" id="filterOpacity" min="0" max="100" value="35" />
+        <button id="btnSaveFilterOpacity" class="secondary">บันทึก</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/@owlbear-rodeo/sdk@3.0.0/dist/owlbear-rodeo-sdk.umd.js"></script>
+  <script>
+    const EXT_ID = "com.custom.timer-light-tracker";
+    const META_KEY = EXT_ID + "/state";
+    const ITEM_TAG_KEY = EXT_ID + "/role";
+
+    const DEFAULT_STATE = {
+      minutes: 960,
+      trackColor: "#b9d2ff",
+      markerColor: "#000000",
+      linkedImageId: null,
+      filterOpacity: 0.35,
+      stops: [
+        { id: "s1", minute: 0,    color: "#8cc6cc", label: "แสง Aurora (Dim Light)", filterColor: "#4fd1c5" },
+        { id: "s2", minute: 120,  color: "#1a2f5c", label: "มืดสนิท (Darkness)",    filterColor: "#0f172a" },
+        { id: "s3", minute: 600,  color: "#6bb8f0", label: "แสงพระอาทิตย์ (Dim)",    filterColor: "#fde047" },
+        { id: "s4", minute: 840,  color: "#1a2f5c", label: "มืดสนิท (Darkness)",    filterColor: "#0f172a" },
+        { id: "s5", minute: 1320, color: "#8cc6cc", label: "แสง Aurora (Dim Light)", filterColor: "#4fd1c5" },
+        { id: "s6", minute: 1440, color: "#9ee0e6", label: "",                       filterColor: "#4fd1c5" }
+      ]
+    };
+
+    let state = JSON.parse(JSON.stringify(DEFAULT_STATE));
+    let isGM = false;
+
+    function formatMinutes(totalMin) {
+      const m = ((Math.round(totalMin) % 1440) + 1440) % 1440;
+      const hh = String(Math.floor(m / 60)).padStart(2, "0");
+      const mm = String(m % 60).padStart(2, "0");
+      return `${hh}:${mm}`;
+    }
+
+    function getCurrentStop(minutes) {
+      const sorted = [...state.stops].sort((a, b) => a.minute - b.minute);
+      let current = sorted[0];
+      for (const s of sorted) {
+        if (minutes >= s.minute) current = s;
+      }
+      return current;
+    }
+
+    function escapeXml(unsafe) {
+      return String(unsafe).replace(/[<>&'"]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "'": "&apos;", '"': "&quot;" }[c]));
+    }
+
+    function buildBarDataUrl() {
+      const sorted = [...state.stops].sort((a, b) => a.minute - b.minute);
+      const stopsXml = sorted.map(s => `<stop offset="${Math.max(0, Math.min(100, (s.minute / 1440) * 100))}%" stop-color="${s.color}"/>`).join("");
+      const labelsXml = sorted.filter(s => s.label).map(s => {
+        const x = 40 + (s.minute / 1440) * 920;
+        return `<text x="${x}" y="28" fill="#111827" font-size="16" font-weight="bold" font-family="sans-serif" text-anchor="middle">${formatMinutes(s.minute)}</text>
+                <text x="${x}" y="50" fill="#1f2937" font-size="14" font-family="sans-serif" text-anchor="middle">${escapeXml(s.label)}</text>`;
+      }).join("");
+      const markerX = 40 + (state.minutes / 1440) * 920;
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="300" viewBox="0 0 1000 300">
+        <defs><linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="0%">${stopsXml}</linearGradient></defs>
+        <rect x="0" y="0" width="1000" height="300" rx="16" fill="#ffffff" fill-opacity="0.92" stroke="#cbd5e1" stroke-width="4"/>
+        ${labelsXml}
+        <rect x="40" y="75" width="920" height="110" rx="6" fill="url(#g)" stroke="#334155" stroke-width="2"/>
+        <rect x="40" y="210" width="920" height="36" rx="6" fill="${state.trackColor}"/>
+        <polygon points="${markerX},196 ${markerX + 20},228 ${markerX},260 ${markerX - 20},228" fill="${state.markerColor}"/>
+      </svg>`;
+      return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+    }
+
+    async function spawnTimeBarOnScene(position) {
+      const OBR = window.OBR;
+      const dpi = await OBR.scene.grid.getDpi();
+      const targetHeight = dpi * 3;
+      const targetWidth = targetHeight * (1000 / 300);
+
+      const existing = await OBR.scene.items.getItems(item => item.metadata && item.metadata[ITEM_TAG_KEY] === "timebar");
+      if (existing.length > 0) {
+        await OBR.scene.items.deleteItems(existing.map(i => i.id));
+      }
+
+      const barImg = OBR.buildImage(
+        { url: buildBarDataUrl(), mime: "image/svg+xml", width: 1000, height: 300 },
+        { dpi: 1000 / (targetWidth / dpi), offset: { x: 500, y: 150 } }
+      )
+        .position(position)
+        .layer("NOTE")
+        .name("Time & Light Bar")
+        .metadata({ [ITEM_TAG_KEY]: "timebar" })
+        .build();
+
+      await OBR.scene.items.addItems([barImg]);
+      await syncSceneVisuals();
+      await OBR.notification.show("สร้าง Time Bar บนเลเยอร์ Notes เรียบร้อย!");
+    }
+
+    async function syncSceneVisuals() {
+      const OBR = window.OBR;
+      if (!OBR || !(await OBR.scene.isReady())) return;
+
+      const items = await OBR.scene.items.getItems();
+      const timebars = items.filter(i => i.metadata && i.metadata[ITEM_TAG_KEY] === "timebar");
+      if (timebars.length > 0) {
+        const newUrl = buildBarDataUrl();
+        await OBR.scene.items.updateItems(timebars.map(i => i.id), draft => {
+          for (const item of draft) item.image.url = newUrl;
+        });
+      }
+
+      if (state.linkedImageId) {
+        const targetImg = items.find(i => i.id === state.linkedImageId);
+        const existingOverlay = items.find(i => i.metadata && i.metadata[ITEM_TAG_KEY] === "filter-overlay");
+        if (targetImg) {
+          const activeStop = getCurrentStop(state.minutes);
+          const filterColor = (activeStop && activeStop.filterColor) || "#000000";
+          const overlaySvg = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="${filterColor}" fill-opacity="${state.filterOpacity}"/></svg>`;
+          const overlayUrl = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(overlaySvg);
+
+          if (existingOverlay) {
+            await OBR.scene.items.updateItems([existingOverlay.id], draft => {
+              draft[0].position = { ...targetImg.position };
+              draft[0].scale = { ...targetImg.scale };
+              draft[0].rotation = targetImg.rotation;
+              draft[0].image.url = overlayUrl;
+            });
+          } else {
+            const overlayItem = OBR.buildImage(
+              { url: overlayUrl, mime: "image/svg+xml", width: 100, height: 100 },
+              { dpi: 100 / (targetImg.image.width / targetImg.grid.dpi), offset: { x: 50, y: 50 } }
+            )
+              .position({ ...targetImg.position })
+              .scale({ ...targetImg.scale })
+              .rotation(targetImg.rotation)
+              .layer(targetImg.layer)
+              .locked(true)
+              .disableHit(true)
+              .name("Light Filter Overlay")
+              .metadata({ [ITEM_TAG_KEY]: "filter-overlay" })
+              .build();
+            await OBR.scene.items.addItems([overlayItem]);
+          }
+        }
+      }
+    }
+
+    async function saveState() {
+      if (window.OBR && window.OBR.isReady) {
+        await window.OBR.room.setMetadata({ [META_KEY]: state });
+        await syncSceneVisuals();
+      }
+      renderUI();
+    }
+
+    function renderUI() {
+      document.getElementById("clockText").textContent = formatMinutes(state.minutes);
+      const cur = getCurrentStop(state.minutes);
+      document.getElementById("phaseText").textContent = (cur && cur.label) || "ไม่ระบุช่วงเวลา";
+
+      const sorted = [...state.stops].sort((a, b) => a.minute - b.minute);
+      const gradStr = sorted.map(s => `${s.color} ${(s.minute / 1440) * 100}%`).join(", ");
+      document.getElementById("gradBar").style.background = `linear-gradient(90deg, ${gradStr})`;
+      document.getElementById("trackBar").style.background = state.trackColor;
+
+      const marker = document.getElementById("markerDiamond");
+      marker.style.background = state.markerColor;
+      marker.style.left = `${(state.minutes / 1440) * 100}%`;
+
+      const labelsLayer = document.getElementById("labelsLayer");
+      labelsLayer.innerHTML = "";
+      sorted.forEach(s => {
+        if (!s.label) return;
+        const el = document.createElement("div");
+        el.className = "stop-label";
+        el.style.left = `${(s.minute / 1440) * 100}%`;
+        el.innerHTML = `<b>${formatMinutes(s.minute)}</b><br/>${escapeXml(s.label)}`;
+        labelsLayer.appendChild(el);
+      });
+
+      if (!isGM) return;
+
+      document.getElementById("trackColor").value = state.trackColor;
+      document.getElementById("markerColor").value = state.markerColor;
+      document.getElementById("filterOpacity").value = Math.round(state.filterOpacity * 100);
+      document.getElementById("linkedStatus").textContent = state.linkedImageId
+        ? `เชื่อมต่อกับภาพ ID: ${state.linkedImageId.slice(0, 8)}... แล้ว`
+        : "ยังไม่ได้เชื่อมกับภาพใดๆ (คลิกเลือกรูปบนฉากแล้วกดปุ่มด้านบน)";
+
+      const stopsList = document.getElementById("stopsList");
+      stopsList.innerHTML = "";
+      sorted.forEach(stop => {
+        const div = document.createElement("div");
+        div.className = "stop-item";
+        div.innerHTML = `
+          <div class="row">
+            <label>เวลา:</label>
+            <input type="time" value="${formatMinutes(stop.minute)}" data-id="${stop.id}" class="inp-time" />
+            <label>สีแถบ:</label>
+            <input type="color" value="${stop.color}" data-id="${stop.id}" class="inp-color" />
+            <label>ฟิลเตอร์:</label>
+            <input type="color" value="${stop.filterColor || "#000000"}" data-id="${stop.id}" class="inp-filter" />
+            <button class="danger btn-del" data-id="${stop.id}">ลบ</button>
+          </div>
+          <div class="row" style="margin-bottom:0;">
+            <label>ข้อความ:</label>
+            <input type="text" value="${escapeXml(stop.label)}" data-id="${stop.id}" class="inp-label" />
+          </div>`;
+        stopsList.appendChild(div);
+      });
+
+      stopsList.querySelectorAll(".inp-time").forEach(el => {
+        el.onchange = e => {
+          const [h, m] = e.target.value.split(":").map(Number);
+          const target = state.stops.find(s => s.id === e.target.dataset.id);
+          if (target) { target.minute = h * 60 + m; saveState(); }
+        };
+      });
+      stopsList.querySelectorAll(".inp-color").forEach(el => {
+        el.onchange = e => {
+          const target = state.stops.find(s => s.id === e.target.dataset.id);
+          if (target) { target.color = e.target.value; saveState(); }
+        };
+      });
+      stopsList.querySelectorAll(".inp-filter").forEach(el => {
+        el.onchange = e => {
+          const target = state.stops.find(s => s.id === e.target.dataset.id);
+          if (target) { target.filterColor = e.target.value; saveState(); }
+        };
+      });
+      stopsList.querySelectorAll(".inp-label").forEach(el => {
+        el.onchange = e => {
+          const target = state.stops.find(s => s.id === e.target.dataset.id);
+          if (target) { target.label = e.target.value; saveState(); }
+        };
+      });
+      stopsList.querySelectorAll(".btn-del").forEach(el => {
+        el.onclick = e => {
+          if (state.stops.length <= 2) return;
+          state.stops = state.stops.filter(s => s.id !== e.target.dataset.id);
+          saveState();
+        };
+      });
+    }
+
+    window.addEventListener("load", () => {
+      renderUI();
+      if (!window.OBR) return;
+      const OBR = window.OBR;
+
+      OBR.onReady(async () => {
+        const role = await OBR.player.getRole();
+        isGM = role === "GM";
+        if (isGM) {
+          document.getElementById("gmPanel").classList.remove("hidden");
+          await OBR.contextMenu.create({
+            id: EXT_ID + "/add-timebar",
+            icons: [{ icon: "/icon.svg", label: "Add Time bar", filter: { every: [] } }],
+            async onClick(context) {
+              await spawnTimeBarOnScene(context.selectionBounds.center);
+            }
+          });
+        }
+
+        const meta = await OBR.room.getMetadata();
+        if (meta && meta[META_KEY]) {
+          state = Object.assign({}, DEFAULT_STATE, meta[META_KEY]);
+        } else if (isGM) {
+          await OBR.room.setMetadata({ [META_KEY]: state });
+        }
+        renderUI();
+
+        OBR.room.onMetadataChange(newMeta => {
+          if (newMeta && newMeta[META_KEY]) {
+            state = Object.assign({}, DEFAULT_STATE, newMeta[META_KEY]);
+            renderUI();
+          }
+        });
+
+        document.getElementById("btnAddTime").onclick = () => {
+          const dh = Number(document.getElementById("deltaHr").value) || 0;
+          const dm = Number(document.getElementById("deltaMin").value) || 0;
+          state.minutes = (((state.minutes + dh * 60 + dm) % 1440) + 1440) % 1440;
+          saveState();
+        };
+        document.getElementById("btnSubTime").onclick = () => {
+          const dh = Number(document.getElementById("deltaHr").value) || 0;
+          const dm = Number(document.getElementById("deltaMin").value) || 0;
+          state.minutes = (((state.minutes - (dh * 60 + dm)) % 1440) + 1440) % 1440;
+          saveState();
+        };
+        document.getElementById("btnSetTime").onclick = () => {
+          const [h, m] = document.getElementById("exactTime").value.split(":").map(Number);
+          state.minutes = (h * 60 + m) % 1440;
+          saveState();
+        };
+        document.getElementById("trackColor").onchange = e => { state.trackColor = e.target.value; saveState(); };
+        document.getElementById("markerColor").onchange = e => { state.markerColor = e.target.value; saveState(); };
+        document.getElementById("btnAddStop").onclick = () => {
+          state.stops.push({ id: "s" + Date.now(), minute: state.minutes, color: "#f59e0b", label: "ช่วงเวลาใหม่", filterColor: "#f59e0b" });
+          saveState();
+        };
+        document.getElementById("btnLinkSelected").onclick = async () => {
+          const sel = await OBR.player.getSelection();
+          if (!sel || sel.length === 0) return OBR.notification.show("กรุณาคลิกเลือกรูปภาพบนฉากก่อนครับ", "WARNING");
+          state.linkedImageId = sel[0];
+          await saveState();
+          await OBR.notification.show("เชื่อมภาพกับ Time Bar สำเร็จ!");
+        };
+        document.getElementById("btnUnlink").onclick = async () => {
+          state.linkedImageId = null;
+          const overlays = await OBR.scene.items.getItems(i => i.metadata && i.metadata[ITEM_TAG_KEY] === "filter-overlay");
+          if (overlays.length > 0) await OBR.scene.items.deleteItems(overlays.map(i => i.id));
+          await saveState();
+        };
+        document.getElementById("btnSaveFilterOpacity").onclick = () => {
+          const val = Math.max(0, Math.min(100, Number(document.getElementById("filterOpacity").value) || 35));
+          state.filterOpacity = val / 100;
+          saveState();
+        };
+      });
+    });
+  </script>
+</body>
+</html>
