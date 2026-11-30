@@ -4,8 +4,8 @@
   "manifest_version": 1,
   "action": {
     "title": "Timer & Light Tracker",
-    "icon": "icon.svg",
-    "popover": "index.html",
+    "icon": "./icon.svg",
+    "popover": "./index.html",
     "height": 580,
     "width": 440
   }
