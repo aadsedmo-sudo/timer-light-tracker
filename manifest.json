@@ -1,6 +1,6 @@
 {
   "name": "Timer & Light Tracker",
-  "version": "1.0.1",
+  "version": "1.0.3",
   "manifest_version": 1,
   "action": {
     "title": "Timer & Light Tracker",
